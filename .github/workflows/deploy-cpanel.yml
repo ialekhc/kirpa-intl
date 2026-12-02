@@ -109,30 +109,52 @@ jobs:
             fi
           done
 
-          if ! timeout 15 bash -c 'exec 3<>"/dev/tcp/$CPANEL_SFTP_HOST/$CPANEL_SFTP_PORT"' 2>/dev/null; then
-            echo "::error::The configured SFTP host and port are unreachable from the GitHub runner. Check the deployment endpoint and hosting firewall."
-            if timeout 8 bash -c 'exec 3<>/dev/tcp/www.kirpainternational.com/22' 2>/dev/null; then
-              echo "::notice::The website hostname accepts TCP connections on port 22. Confirm the supported SFTP endpoint with the host before updating secrets."
-            fi
+          if [[ ! "$CPANEL_SFTP_HOST" =~ ^[A-Za-z0-9.-]+$ || ! "$CPANEL_SFTP_PORT" =~ ^[0-9]{1,5}$ ]]; then
+            echo "::error::The configured SFTP host or port is invalid."
             exit 1
           fi
 
+          deploy_host="$CPANEL_SFTP_HOST"
+          deploy_port="$CPANEL_SFTP_PORT"
+          if ! timeout 15 bash -c 'exec 3<>"/dev/tcp/$CPANEL_SFTP_HOST/$CPANEL_SFTP_PORT"' 2>/dev/null; then
+            deploy_host=www.kirpainternational.com
+            deploy_port=22
+            if ! timeout 8 bash -c 'exec 3<>/dev/tcp/www.kirpainternational.com/22' 2>/dev/null; then
+              echo "::error::Neither the configured SFTP endpoint nor the website's SFTP endpoint is reachable from GitHub Actions."
+              exit 1
+            fi
+
+            # Authenticate only if the alternate address proves a host key already pinned for cPanel.
+            if ! ssh-keygen -F "$deploy_host" -f "$HOME/.ssh/known_hosts" >/dev/null; then
+              key_alias="$CPANEL_SFTP_HOST"
+              if [[ "$CPANEL_SFTP_PORT" != 22 ]]; then
+                key_alias="[$CPANEL_SFTP_HOST]:$CPANEL_SFTP_PORT"
+              fi
+              if ! ssh-keygen -F "$key_alias" -f "$HOME/.ssh/known_hosts" >/dev/null; then
+                echo "::error::No pinned SSH host key matches the configured or alternate cPanel endpoint."
+                exit 1
+              fi
+              umask 077
+              printf 'Host %s\n  HostKeyAlias %s\n' "$deploy_host" "$key_alias" >> "$HOME/.ssh/config"
+            fi
+            echo "::notice::The configured SFTP endpoint timed out. Trying the website endpoint with strict host-key verification."
+          fi
+
           lftp <<LFTP
-          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
+          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$deploy_host:$deploy_port"
           cls -d "/home/$CPANEL_SFTP_USER/public_html"
           bye
           LFTP
+          printf 'DEPLOY_SFTP_HOST=%s\nDEPLOY_SFTP_PORT=%s\n' "$deploy_host" "$deploy_port" >> "$GITHUB_ENV"
 
       - name: Back up current public site
         env:
-          CPANEL_SFTP_HOST: ${{ secrets.CPANEL_SFTP_HOST }}
           CPANEL_SFTP_PASSWORD: ${{ secrets.CPANEL_SFTP_PASSWORD }}
-          CPANEL_SFTP_PORT: ${{ secrets.CPANEL_SFTP_PORT }}
           CPANEL_SFTP_USER: ${{ secrets.CPANEL_SFTP_USER }}
         run: |
           mkdir -p backup
           lftp <<LFTP
-          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
+          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$DEPLOY_SFTP_HOST:$DEPLOY_SFTP_PORT"
           mirror --verbose --exclude-glob '.well-known/**' --exclude-glob 'cgi-bin/**' "/home/$CPANEL_SFTP_USER/public_html/" backup/
           bye
           LFTP
@@ -148,13 +170,11 @@ jobs:
 
       - name: Synchronize build to cPanel
         env:
-          CPANEL_SFTP_HOST: ${{ secrets.CPANEL_SFTP_HOST }}
           CPANEL_SFTP_PASSWORD: ${{ secrets.CPANEL_SFTP_PASSWORD }}
-          CPANEL_SFTP_PORT: ${{ secrets.CPANEL_SFTP_PORT }}
           CPANEL_SFTP_USER: ${{ secrets.CPANEL_SFTP_USER }}
         run: |
           lftp <<LFTP
-          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
+          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$DEPLOY_SFTP_HOST:$DEPLOY_SFTP_PORT"
           mirror --reverse --verbose --parallel=2 out/ "/home/$CPANEL_SFTP_USER/public_html/"
           put -O "/home/$CPANEL_SFTP_USER/public_html/" out/.htaccess
           bye
@@ -162,14 +182,12 @@ jobs:
 
       - name: Verify deployed files
         env:
-          CPANEL_SFTP_HOST: ${{ secrets.CPANEL_SFTP_HOST }}
           CPANEL_SFTP_PASSWORD: ${{ secrets.CPANEL_SFTP_PASSWORD }}
-          CPANEL_SFTP_PORT: ${{ secrets.CPANEL_SFTP_PORT }}
           CPANEL_SFTP_USER: ${{ secrets.CPANEL_SFTP_USER }}
         run: |
           mkdir -p verification/countries/romania
           lftp <<LFTP
-          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
+          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$DEPLOY_SFTP_HOST:$DEPLOY_SFTP_PORT"
           get "/home/$CPANEL_SFTP_USER/public_html/index.html" -o verification/index.html
           get "/home/$CPANEL_SFTP_USER/public_html/countries/romania/index.html" -o verification/countries/romania/index.html
           bye

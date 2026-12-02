@@ -35,4 +35,4 @@ The deployment preserves cPanel-managed `.well-known/` and `cgi-bin/` directorie
 
 An authorized maintainer can redeploy the current `main` commit from **GitHub → Actions → Deploy to cPanel → Run workflow**.
 
-If the runner cannot reach the configured SFTP port, confirm the endpoint and firewall policy with the hosting provider. The build artifact is still available for a manual File Manager release.
+If the configured endpoint is unreachable, the workflow can try the Kirpa website hostname on the standard SFTP port. SSH still requires a previously pinned cPanel host key and valid credentials. If neither connection works, check the SFTP endpoint and firewall with the hosting provider, or use the verified build artifact for a manual File Manager release.
