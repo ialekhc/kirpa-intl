@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
       name: production
@@ -52,15 +52,58 @@ jobs:
       - name: Install SFTP tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes lftp
+          sudo apt-get install --yes lftp sshpass
 
-      - name: Configure verified cPanel host key
+      - name: Configure verified cPanel host key and SFTP settings
         env:
           CPANEL_SFTP_KNOWN_HOSTS: ${{ secrets.CPANEL_SFTP_KNOWN_HOSTS }}
         run: |
+          if [ -z "$CPANEL_SFTP_KNOWN_HOSTS" ]; then
+            echo "::error::Missing required secret: CPANEL_SFTP_KNOWN_HOSTS"
+            exit 1
+          fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$CPANEL_SFTP_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+          cat <<EOF > ~/.lftprc
+          set cmd:fail-exit yes
+          set net:max-retries 5
+          set net:reconnect-interval-base 5
+          set net:reconnect-interval-multiplier 1.5
+          set net:timeout 30
+          set sftp:auto-confirm no
+          set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"
+          EOF
+          chmod 600 ~/.lftprc
+
+      - name: Verify cPanel SFTP connection
+        env:
+          CPANEL_SFTP_HOST: ${{ secrets.CPANEL_SFTP_HOST }}
+          CPANEL_SFTP_PASSWORD: ${{ secrets.CPANEL_SFTP_PASSWORD }}
+          CPANEL_SFTP_PORT: ${{ secrets.CPANEL_SFTP_PORT }}
+          CPANEL_SFTP_USER: ${{ secrets.CPANEL_SFTP_USER }}
+        run: |
+          for var in CPANEL_SFTP_HOST CPANEL_SFTP_PORT CPANEL_SFTP_USER CPANEL_SFTP_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret: $var"
+              exit 1
+            fi
+          done
+
+          SSHPASS="$CPANEL_SFTP_PASSWORD" sshpass -e sftp \
+            -o BatchMode=no \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o PubkeyAuthentication=no \
+            -o PreferredAuthentications=password,keyboard-interactive \
+            -o ConnectTimeout=20 \
+            -P "$CPANEL_SFTP_PORT" \
+            -b - \
+            "$CPANEL_SFTP_USER@$CPANEL_SFTP_HOST" <<SFTP
+          ls -d "/home/$CPANEL_SFTP_USER/public_html"
+          bye
+          SFTP
 
       - name: Back up current public site
         env:
@@ -71,10 +114,6 @@ jobs:
         run: |
           mkdir -p backup
           lftp <<LFTP
-          set cmd:fail-exit yes
-          set net:max-retries 3
-          set net:timeout 20
-          set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
           mirror --verbose --exclude-glob '.well-known/**' --exclude-glob 'cgi-bin/**' "/home/$CPANEL_SFTP_USER/public_html/" backup/
           bye
@@ -97,15 +136,11 @@ jobs:
           CPANEL_SFTP_USER: ${{ secrets.CPANEL_SFTP_USER }}
         run: |
           lftp <<LFTP
-          set cmd:fail-exit yes
-          set net:max-retries 3
-          set net:timeout 20
-          set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
           set cmd:fail-exit no
           rm -r "/home/$CPANEL_SFTP_USER/public_html/jobs"
           set cmd:fail-exit yes
-          mirror --reverse --verbose --parallel=4 out/ "/home/$CPANEL_SFTP_USER/public_html/"
+          mirror --reverse --verbose --parallel=2 out/ "/home/$CPANEL_SFTP_USER/public_html/"
           put -O "/home/$CPANEL_SFTP_USER/public_html/" out/.htaccess
           bye
           LFTP
@@ -119,10 +154,6 @@ jobs:
         run: |
           mkdir -p verification/countries/romania
           lftp <<LFTP
-          set cmd:fail-exit yes
-          set net:max-retries 3
-          set net:timeout 20
-          set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
           get "/home/$CPANEL_SFTP_USER/public_html/index.html" -o verification/index.html
           get "/home/$CPANEL_SFTP_USER/public_html/countries/romania/index.html" -o verification/countries/romania/index.html
