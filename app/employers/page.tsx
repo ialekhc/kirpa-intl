@@ -85,24 +85,6 @@ export default function EmployersPage() {
         </Container>
       </section>
 
-      {/* European Partnership Details */}
-      <section id="european-partnership" className="py-16 bg-[#FAF9F5] border-b border-[#E2E8F0]">
-        <Container size="wide">
-          <div className="bg-[#1E3A5F] text-white rounded-2xl p-8 sm:p-10 border border-[#152943] space-y-6">
-            <div className="flex items-center gap-3">
-              <Globe className="w-8 h-8 text-[#D4A017] shrink-0" />
-              <div>
-                <h3 className="text-2xl font-bold text-white">European Recruitment Coordination</h3>
-                <p className="text-xs text-blue-200">Romania, Bulgaria, Greece</p>
-              </div>
-            </div>
-            <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-4xl">
-              For European employers operating in Romania, Bulgaria, and Greece, our team facilitates demand clearance, local coordination, trade testing, and deployment logistics with full compliance and verified recruitment documentation.
-            </p>
-          </div>
-        </Container>
-      </section>
-
       {/* Direct Employer Contact Options Section (Replaces Form) */}
       <section id="contact-employers" className="py-16 sm:py-24 bg-white">
         <Container size="wide">

@@ -30,7 +30,6 @@ export const footerLinks = {
   employers: [
     { label: 'Hire From Nepal', href: '/employers' },
     { label: 'Recruitment Services', href: '/employers#contact-employers' },
-    { label: 'European Partnership', href: '/employers#european-partnership' },
     { label: 'Direct Employer Contact', href: '/employers#contact-employers' },
   ],
   legal: [

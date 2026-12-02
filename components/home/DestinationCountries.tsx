@@ -2,7 +2,6 @@ import React from 'react';
 import Image from 'next/image';
 import { ArrowRight, Globe } from 'lucide-react';
 import { countries } from '@/data/countries';
-import { company } from '@/data/company';
 import { Container } from '@/components/ui/Container';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Button } from '@/components/ui/Button';

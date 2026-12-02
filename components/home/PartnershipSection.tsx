@@ -1,7 +1,6 @@
 import React from 'react';
 import Image from 'next/image';
 import { Globe } from 'lucide-react';
-import { company } from '@/data/company';
 import { Container } from '@/components/ui/Container';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Button } from '@/components/ui/Button';
@@ -44,7 +43,7 @@ export function PartnershipSection() {
               </div>
             </div>
             <p className="mt-5 text-xs font-bold uppercase tracking-wider text-[#D4A017] sm:text-sm">
-              {company.europeanPartner.tagline}
+              Partnered for recruitment in Romania, Bulgaria &amp; Greece
             </p>
           </div>
 

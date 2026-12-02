@@ -1,6 +1,5 @@
 import React from 'react';
 import { Metadata } from 'next';
-import { company } from '@/data/company';
 import { Container } from '@/components/ui/Container';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { DestinationCountries } from '@/components/home/DestinationCountries';

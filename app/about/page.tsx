@@ -1,12 +1,11 @@
 import React from 'react';
 import Image from 'next/image';
 import { Metadata } from 'next';
-import { ShieldCheck, Target, Eye, CheckCircle2, ArrowRight, Mail } from 'lucide-react';
+import { ShieldCheck, Target, Eye, CheckCircle2 } from 'lucide-react';
 import { company } from '@/data/company';
 import { Container } from '@/components/ui/Container';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
-import { Button } from '@/components/ui/Button';
 
 export const metadata: Metadata = {
   title: 'About Us | Responsible Foreign Employment Recruitment',
