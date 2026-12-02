@@ -14,12 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment:
-      name: production
-      url: https://www.kirpainternational.com/
+    timeout-minutes: 15
+    outputs:
+      artifact-name: ${{ steps.release.outputs.name }}
 
     steps:
       - name: Check out repository
@@ -40,19 +39,38 @@ jobs:
       - name: Build static website
         run: npm run build:static
 
+      - name: Name the verified release
+        id: release
+        run: echo "name=kirpa-production-${{ github.sha }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
       - name: Save production build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kirpa-production-${{ github.sha }}
+          name: ${{ steps.release.outputs.name }}
           path: out/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://www.kirpainternational.com/
+    steps:
+      - name: Download the verified release
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact-name }}
+          path: out
+
       - name: Install SFTP tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes lftp sshpass
+          sudo apt-get install --yes lftp
 
       - name: Configure verified cPanel host key and SFTP settings
         env:
@@ -91,19 +109,19 @@ jobs:
             fi
           done
 
-          SSHPASS="$CPANEL_SFTP_PASSWORD" sshpass -e sftp \
-            -o BatchMode=no \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            -o PubkeyAuthentication=no \
-            -o PreferredAuthentications=password,keyboard-interactive \
-            -o ConnectTimeout=20 \
-            -P "$CPANEL_SFTP_PORT" \
-            -b - \
-            "$CPANEL_SFTP_USER@$CPANEL_SFTP_HOST" <<SFTP
-          ls -d "/home/$CPANEL_SFTP_USER/public_html"
+          if ! timeout 15 bash -c 'exec 3<>"/dev/tcp/$CPANEL_SFTP_HOST/$CPANEL_SFTP_PORT"' 2>/dev/null; then
+            echo "::error::The configured SFTP host and port are unreachable from the GitHub runner. Check the deployment endpoint and hosting firewall."
+            if timeout 8 bash -c 'exec 3<>/dev/tcp/www.kirpainternational.com/22' 2>/dev/null; then
+              echo "::notice::The website hostname accepts TCP connections on port 22. Confirm the supported SFTP endpoint with the host before updating secrets."
+            fi
+            exit 1
+          fi
+
+          lftp <<LFTP
+          open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
+          cls -d "/home/$CPANEL_SFTP_USER/public_html"
           bye
-          SFTP
+          LFTP
 
       - name: Back up current public site
         env:
@@ -122,7 +140,7 @@ jobs:
       - name: Save pre-deployment backup
         uses: actions/upload-artifact@v4
         with:
-          name: kirpa-backup-before-${{ github.run_id }}
+          name: kirpa-backup-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: backup/
           include-hidden-files: true
           if-no-files-found: error
@@ -137,9 +155,6 @@ jobs:
         run: |
           lftp <<LFTP
           open -u "$CPANEL_SFTP_USER","$CPANEL_SFTP_PASSWORD" "sftp://$CPANEL_SFTP_HOST:$CPANEL_SFTP_PORT"
-          set cmd:fail-exit no
-          rm -r "/home/$CPANEL_SFTP_USER/public_html/jobs"
-          set cmd:fail-exit yes
           mirror --reverse --verbose --parallel=2 out/ "/home/$CPANEL_SFTP_USER/public_html/"
           put -O "/home/$CPANEL_SFTP_USER/public_html/" out/.htaccess
           bye
@@ -161,3 +176,13 @@ jobs:
           LFTP
           cmp out/index.html verification/index.html
           cmp out/countries/romania/index.html verification/countries/romania/index.html
+
+      - name: Verify the public release
+        run: |
+          set -eu
+          for page in index.html employers/index.html countries/romania/index.html; do
+            curl --fail --silent --show-error --retry 2 --max-time 30 \
+              -H 'Cache-Control: no-cache' \
+              "https://www.kirpainternational.com/${page%index.html}?release=$GITHUB_SHA" -o live.html
+            cmp "out/$page" live.html
+          done

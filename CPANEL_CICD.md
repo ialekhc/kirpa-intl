@@ -5,7 +5,7 @@ The repository deploys the static Next.js export to cPanel automatically with Gi
 ## Workflows
 
 - **CI** runs a clean install, ESLint, and a production static build for pull requests and non-production branches.
-- **Deploy to cPanel** runs the same checks for `main`, stores the exact build artifact, backs up the current public site, uploads the new build with OpenSSH SFTP, and verifies the deployed files byte-for-byte.
+- **Deploy to cPanel** runs the same checks for `main`, stores the exact build artifact, then hands it to a separate production job. That job checks SFTP connectivity, backs up the current public site, uploads the artifact over SFTP, and verifies the live pages.
 
 The cPanel account does not provide shell access, so deployment intentionally uses SFTP instead of SSH commands or `rsync`.
 
@@ -29,8 +29,10 @@ Secrets must never be committed to the repository.
 2. Merge only after CI succeeds.
 3. A push to `main` automatically starts the production deployment.
 4. The workflow stores both the new build and a pre-deployment backup for 14 days.
-5. Deployment succeeds only when the remote homepage and Romania page exactly match the generated files.
+5. Deployment succeeds only when the public homepage, Employers page, and Romania page exactly match the generated files. A failed production job can be rerun with its original build artifact.
 
 The deployment preserves cPanel-managed `.well-known/` and `cgi-bin/` directories. Every generated file, including the hidden `.htaccess`, is uploaded on each release.
 
 An authorized maintainer can redeploy the current `main` commit from **GitHub → Actions → Deploy to cPanel → Run workflow**.
+
+If the runner cannot reach the configured SFTP port, confirm the endpoint and firewall policy with the hosting provider. The build artifact is still available for a manual File Manager release.
